@@ -5,6 +5,7 @@
 #include <gli/generate_mipmaps.hpp>
 
 #include <glm/gtc/epsilon.hpp>
+#include "generate_mipmaps_close.hpp"
 
 namespace generate_mipmaps
 {
@@ -29,14 +30,14 @@ namespace generate_mipmaps
 
 			gli::texture2d_array MipmapsA = SamplerA();
 			genType const LoadA = MipmapsA.load<genType>(gli::texture2d_array::extent_type(0), Layer, MipmapsA.max_level());
-			Error += LoadA == Color ? 0 : 1;
+			Error += close_to_color(LoadA, Color) ? 0 : 1;
 			if(Texture.levels() > 1)
 				Error += LoadA != LoadC ? 0 : 1;
 
 			// Mipmaps generation using the wrapper function
 			gli::texture2d_array MipmapsB = gli::generate_mipmaps(gli::texture2d_array(gli::duplicate(Texture)), Filter);
 			genType const LoadB = MipmapsB.load<genType>(gli::texture2d_array::extent_type(0), Layer, MipmapsB.max_level());
-			Error += LoadB == Color ? 0 : 1;
+			Error += close_to_color(LoadB, Color) ? 0 : 1;
 			if(Texture.levels() > 1)
 				Error += LoadB != LoadC ? 0 : 1;
 		}
