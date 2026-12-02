@@ -1,4 +1,5 @@
 #include <cstring>
+#include "swizzle.hpp"
 
 namespace gli
 {
@@ -370,20 +371,18 @@ namespace gli
 	template <typename gen_type>
 	inline void texture::swizzle(gli::swizzles const& Swizzles)
 	{
+		// The shared helper supports vector and scalar texels, repeated channels and zero/one
+		// constants, and falls back to channel default values when a swizzle names a channel
+		// that the storage does not physically contain (no out of bounds access).
 		for(size_type TexelIndex = 0, TexelCount = this->size<gen_type>(); TexelIndex < TexelCount; ++TexelIndex)
 		{
 			gen_type& TexelDst = *(this->data<gen_type>() + TexelIndex);
-			gen_type const TexelSrc = TexelDst;
-			for(typename gen_type::length_type Component = 0; Component < TexelDst.length(); ++Component)
-			{
-				GLI_ASSERT(static_cast<typename gen_type::length_type>(Swizzles[Component]) < TexelDst.length());
-				TexelDst[Component] = TexelSrc[Swizzles[Component]];
-			}
+			TexelDst = detail::swizzle_texel(TexelDst, Swizzles);
 		}
 	}
 
 	template <typename gen_type>
-	inline gen_type texture::load(extent_type const& TexelCoord, size_type Layer,  size_type Face, size_type Level) const
+	inline gen_type texture::load_raw(extent_type const& TexelCoord, size_type Layer,  size_type Face, size_type Level) const
 	{
 		GLI_ASSERT(!this->empty());
 		GLI_ASSERT(!is_compressed(this->format()));
@@ -396,7 +395,7 @@ namespace gli
 	}
 
 	template <typename gen_type>
-	inline void texture::store(extent_type const& TexelCoord, size_type Layer,  size_type Face, size_type Level, gen_type const& Texel)
+	inline void texture::store_raw(extent_type const& TexelCoord, size_type Layer,  size_type Face, size_type Level, gen_type const& Texel)
 	{
 		GLI_ASSERT(!this->empty());
 		GLI_ASSERT(!is_compressed(this->format()));
@@ -407,6 +406,34 @@ namespace gli
 		GLI_ASSERT(ImageOffset < this->size<gen_type>(Level));
 
 		*(this->data<gen_type>(Layer, Face, Level) + ImageOffset) = Texel;
+	}
+
+	template <typename gen_type>
+	inline gen_type texture::load(extent_type const& TexelCoord, size_type Layer,  size_type Face, size_type Level) const
+	{
+		gen_type const Texel = this->load_raw<gen_type>(TexelCoord, Layer, Face, Level);
+
+		// Apply the effective swizzle (format swizzle combined with the custom one) so that
+		// missing channels expose their default value and every swizzle combination is honored.
+		swizzles_type const Swizzles = this->swizzles();
+		if(detail::is_identity_swizzle(Swizzles))
+			return Texel;
+		return detail::swizzle_texel<gen_type>(Texel, Swizzles);
+	}
+
+	template <typename gen_type>
+	inline void texture::store(extent_type const& TexelCoord, size_type Layer,  size_type Face, size_type Level, gen_type const& Texel)
+	{
+		swizzles_type const Swizzles = this->swizzles();
+		if(detail::is_identity_swizzle(Swizzles))
+		{
+			this->store_raw<gen_type>(TexelCoord, Layer, Face, Level, Texel);
+			return;
+		}
+
+		// Only channels that physically exist in the storage are written back. Default channels
+		// (zero/one) and channels absent from the format are skipped and cannot pollute the storage.
+		this->store_raw<gen_type>(TexelCoord, Layer, Face, Level, detail::unswizzle_texel<gen_type>(Texel, Swizzles));
 	}
 }//namespace gli
 

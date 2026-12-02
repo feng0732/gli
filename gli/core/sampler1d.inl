@@ -7,7 +7,7 @@ namespace gli
 	inline sampler1d<T, P>::sampler1d(texture_type const & Texture, wrap Wrap, filter Mip, filter Min, texel_type const & BorderColor)
 		: sampler(Wrap, Texture.levels() > 1 ? Mip : FILTER_NEAREST, Min)
 		, Texture(Texture)
-		, Convert(detail::convert<texture_type, T, P>::call(this->Texture.format()))
+		, Convert(detail::convert<texture_type, T, P>::call(this->Texture.format(), this->Texture.swizzles()))
 		, BorderColor(BorderColor)
 		, Filter(detail::get_filter<filter_type, detail::DIMENSION_1D, texture_type, interpolate_type, normalized_type, fetch_type, texel_type, T>(Mip, Min, is_border(Wrap)))
 	{

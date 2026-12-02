@@ -10,6 +10,7 @@
 #include "../texture_cube_array.hpp"
 #include "./s3tc.hpp"
 #include "./bc.hpp"
+#include "./swizzle.hpp"
 #include <glm/gtc/packing.hpp>
 #include <glm/gtc/color_space.hpp>
 #include <limits>
@@ -63,13 +64,13 @@ namespace detail
 		static genType load(texture1d const & Texture, texture1d::extent_type const & TexelCoord, texture1d::size_type Layer, texture1d::size_type Face, texture1d::size_type Level)
 		{
 			GLI_ASSERT(Layer == 0 && Face == 0);
-			return Texture.load<genType>(TexelCoord, Level);
+			return Texture.load_raw<genType>(TexelCoord, Level);
 		}
 
 		static void store(texture1d & Texture, texture1d::extent_type const & TexelCoord, texture1d::size_type Layer, texture1d::size_type Face, texture1d::size_type Level, genType const & Texel)
 		{
 			GLI_ASSERT(Layer == 0 && Face == 0);
-			Texture.store<genType>(TexelCoord, Level, Texel);
+			Texture.store_raw<genType>(TexelCoord, Level, Texel);
 		}
 	};
 
@@ -79,13 +80,13 @@ namespace detail
 		static genType load(texture1d_array const& Texture, texture1d_array::extent_type const& TexelCoord, texture1d_array::size_type Layer, texture1d_array::size_type Face, texture1d_array::size_type Level)
 		{
 			GLI_ASSERT(Face == 0);
-			return Texture.load<genType>(TexelCoord, Layer, Level);
+			return Texture.load_raw<genType>(TexelCoord, Layer, Level);
 		}
 
 		static void store(texture1d_array& Texture, texture1d_array::extent_type const& TexelCoord, texture1d_array::size_type Layer, texture1d_array::size_type Face, texture1d_array::size_type Level, genType const& Texel)
 		{
 			GLI_ASSERT(Face == 0);
-			Texture.store<genType>(TexelCoord, Layer, Level, Texel);
+			Texture.store_raw<genType>(TexelCoord, Layer, Level, Texel);
 		}
 	};
 
@@ -95,13 +96,13 @@ namespace detail
 		static genType load(texture2d const & Texture, texture2d::extent_type const & TexelCoord, texture2d::size_type Layer, texture2d::size_type Face, texture2d::size_type Level)
 		{
 			GLI_ASSERT(Layer == 0 && Face == 0);
-			return Texture.load<genType>(TexelCoord, Level);
+			return Texture.load_raw<genType>(TexelCoord, Level);
 		}
 
 		static void store(texture2d & Texture, texture2d::extent_type const & TexelCoord, texture2d::size_type Layer, texture2d::size_type Face, texture2d::size_type Level, genType const & Texel)
 		{
 			GLI_ASSERT(Layer == 0 && Face == 0);
-			Texture.store<genType>(TexelCoord, Level, Texel);
+			Texture.store_raw<genType>(TexelCoord, Level, Texel);
 		}
 	};
 
@@ -111,13 +112,13 @@ namespace detail
 		static genType load(texture2d_array const & Texture, texture2d_array::extent_type const & TexelCoord, texture2d_array::size_type Layer, texture2d_array::size_type Face, texture2d_array::size_type Level)
 		{
 			GLI_ASSERT(Face == 0);
-			return Texture.load<genType>(TexelCoord, Layer, Level);
+			return Texture.load_raw<genType>(TexelCoord, Layer, Level);
 		}
 
 		static void store(texture2d_array & Texture, texture2d_array::extent_type const & TexelCoord, texture2d_array::size_type Layer, texture2d_array::size_type Face, texture2d_array::size_type Level, genType const & Texel)
 		{
 			GLI_ASSERT(Face == 0);
-			Texture.store<genType>(TexelCoord, Layer, Level, Texel);
+			Texture.store_raw<genType>(TexelCoord, Layer, Level, Texel);
 		}
 	};
 
@@ -127,13 +128,13 @@ namespace detail
 		static genType load(texture3d const & Texture, texture3d::extent_type const & TexelCoord, texture3d::size_type Layer, texture3d::size_type Face, texture3d::size_type Level)
 		{
 			GLI_ASSERT(Layer == 0 && Face == 0);
-			return Texture.load<genType>(TexelCoord, Level);
+			return Texture.load_raw<genType>(TexelCoord, Level);
 		}
 
 		static void store(texture3d & Texture, texture3d::extent_type const & TexelCoord, texture3d::size_type Layer, texture3d::size_type Face, texture3d::size_type Level, genType const & Texel)
 		{
 			GLI_ASSERT(Layer == 0 && Face == 0);
-			Texture.store<genType>(TexelCoord, Level, Texel);
+			Texture.store_raw<genType>(TexelCoord, Level, Texel);
 		}
 	};
 
@@ -143,13 +144,13 @@ namespace detail
 		static genType load(texture_cube const& Texture, texture_cube::extent_type const& TexelCoord, texture_cube::size_type Layer, texture_cube::size_type Face, texture_cube::size_type Level)
 		{
 			GLI_ASSERT(Layer == 0);
-			return Texture.load<genType>(TexelCoord, Face, Level);
+			return Texture.load_raw<genType>(TexelCoord, Face, Level);
 		}
 
 		static void store(texture_cube& Texture, texture_cube::extent_type const& TexelCoord, texture_cube::size_type Layer, texture_cube::size_type Face, texture_cube::size_type Level, genType const& Texel)
 		{
 			GLI_ASSERT(Layer == 0);
-			Texture.store<genType>(TexelCoord, Face, Level, Texel);
+			Texture.store_raw<genType>(TexelCoord, Face, Level, Texel);
 		}
 	};
 
@@ -158,12 +159,12 @@ namespace detail
 	{
 		static genType load(texture_cube_array const & Texture, texture_cube_array::extent_type const & TexelCoord, texture_cube_array::size_type Layer, texture_cube_array::size_type Face, texture_cube_array::size_type Level)
 		{
-			return Texture.load<genType>(TexelCoord, Layer, Face, Level);
+			return Texture.load_raw<genType>(TexelCoord, Layer, Face, Level);
 		}
 
 		static void store(texture_cube_array & Texture, texture_cube_array::extent_type const & TexelCoord, texture_cube_array::size_type Layer, texture_cube_array::size_type Face, texture_cube_array::size_type Level, genType const & Texel)
 		{
-			Texture.store<genType>(TexelCoord, Layer, Face, Level, Texel);
+			Texture.store_raw<genType>(TexelCoord, Layer, Face, Level, Texel);
 		}
 	};
 
@@ -1082,6 +1083,54 @@ namespace detail
 			static_assert(sizeof(Table) / sizeof(Table[0]) == FORMAT_COUNT, "Texel functions need to be updated");
 
 			return Table[Format - FORMAT_FIRST];
+		}
+
+		// Swizzle aware fetch trampoline: the base conversion function is looked up from the
+		// texture format, then the effective texture swizzle is applied to the decoded texel.
+		// Default values (zero/one) of missing channels are evaluated in the sampler domain.
+		static vec<4, samplerValType, P> fetch_swizzled
+		(
+			textureType const& Texture,
+			typename textureType::extent_type const& TexelCoord,
+			typename textureType::size_type Layer,
+			typename textureType::size_type Face,
+			typename textureType::size_type Level
+		)
+		{
+			vec<4, samplerValType, P> const Texel = call(Texture.format()).Fetch(Texture, TexelCoord, Layer, Face, Level);
+			return swizzle_fetch<samplerValType, P>(Texel, Texture.swizzles());
+		}
+
+		// Swizzle aware write trampoline: components are routed back to the storage channels.
+		// Default channels (zero/one) and channels absent from the format are not written back,
+		// so they can never pollute the underlying storage.
+		static void write_swizzled
+		(
+			textureType& Texture,
+			typename textureType::extent_type const& TexelCoord,
+			typename textureType::size_type Layer,
+			typename textureType::size_type Face,
+			typename textureType::size_type Level,
+			vec<4, samplerValType, P> const& Texel
+		)
+		{
+			vec<4, samplerValType, P> const Routed = swizzle_write<samplerValType, P>(Texel, Texture.swizzles());
+			call(Texture.format()).Write(Texture, TexelCoord, Layer, Face, Level, Routed);
+		}
+
+		// Return fetch/write functions honoring a texture swizzle. The swizzle is resolved
+		// against the format so that every combination of channel swizzle, repeated channel
+		// and zero/one default is supported on every conversion path. The Swizzles argument
+		// is kept for interface symmetry; the effective swizzle is read from the texture.
+		static func call(format Format, swizzles const& Swizzles)
+		{
+			if(is_identity_swizzle(Swizzles))
+				return call(Format);
+
+			func Result;
+			Result.Fetch = &fetch_swizzled;
+			Result.Write = &write_swizzled;
+			return Result;
 		}
 	};
 }//namespace detail

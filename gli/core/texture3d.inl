@@ -1,3 +1,4 @@
+#include "swizzle.hpp"
 #include "../levels.hpp"
 
 namespace gli
@@ -14,7 +15,8 @@ namespace gli
 	{}
 
 	inline texture3d::texture3d(texture const& Texture)
-		: texture(Texture, TARGET_3D, Texture.format())
+		: texture(Texture, TARGET_3D, Texture.format(),
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles))
 	{}
 
 	inline texture3d::texture3d
@@ -73,5 +75,17 @@ namespace gli
 	inline void texture3d::store(extent_type const& TexelCoord, size_type Level, gen_type const& Texel)
 	{
 		this->texture::store<gen_type>(texture::extent_type(TexelCoord), 0, 0, Level, Texel);
+	}
+
+	template <typename gen_type>
+	inline gen_type texture3d::load_raw(extent_type const& TexelCoord, size_type Level) const
+	{
+		return this->texture::load_raw<gen_type>(texture::extent_type(TexelCoord), 0, 0, Level);
+	}
+
+	template <typename gen_type>
+	inline void texture3d::store_raw(extent_type const& TexelCoord, size_type Level, gen_type const& Texel)
+	{
+		this->texture::store_raw<gen_type>(texture::extent_type(TexelCoord), 0, 0, Level, Texel);
 	}
 }//namespace gli

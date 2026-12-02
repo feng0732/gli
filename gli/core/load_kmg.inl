@@ -1,4 +1,5 @@
 #include "file.hpp"
+#include "swizzle.hpp"
 #include <cstdio>
 #include <cassert>
 
@@ -59,8 +60,8 @@ namespace detail
 			Texture, Texture.target(), Texture.format(),
 			Texture.base_layer(), Texture.max_layer(),
 			Texture.base_face(), Texture.max_face(),
-			Header.BaseLevel, Header.MaxLevel, 
-			Texture.swizzles());
+			Header.BaseLevel, Header.MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 }//namespace detail
 

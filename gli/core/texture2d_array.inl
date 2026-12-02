@@ -1,3 +1,4 @@
+#include "swizzle.hpp"
 #include "../levels.hpp"
 
 namespace gli
@@ -14,7 +15,8 @@ namespace gli
 	{}
 
 	inline texture2d_array::texture2d_array(texture const& Texture)
-		: texture(Texture, TARGET_2D_ARRAY, Texture.format())
+		: texture(Texture, TARGET_2D_ARRAY, Texture.format(),
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles))
 	{}
 
 	inline texture2d_array::texture2d_array
@@ -75,5 +77,17 @@ namespace gli
 	inline void texture2d_array::store(extent_type const& TexelCoord, size_type Layer, size_type Level, gen_type const& Texel)
 	{
 		this->texture::store<gen_type>(texture::extent_type(TexelCoord, 0), Layer, 0, Level, Texel);
+	}
+
+	template <typename gen_type>
+	inline gen_type texture2d_array::load_raw(extent_type const& TexelCoord, size_type Layer, size_type Level) const
+	{
+		return this->texture::load_raw<gen_type>(texture::extent_type(TexelCoord, 0), Layer, 0, Level);
+	}
+
+	template <typename gen_type>
+	inline void texture2d_array::store_raw(extent_type const& TexelCoord, size_type Layer, size_type Level, gen_type const& Texel)
+	{
+		this->texture::store_raw<gen_type>(texture::extent_type(TexelCoord, 0), Layer, 0, Level, Texel);
 	}
 }//namespace gli

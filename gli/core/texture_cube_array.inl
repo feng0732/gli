@@ -1,3 +1,4 @@
+#include "swizzle.hpp"
 namespace gli
 {
 	inline texture_cube_array::texture_cube_array()
@@ -12,7 +13,8 @@ namespace gli
 	{}
 
 	inline texture_cube_array::texture_cube_array(texture const& Texture)
-		: texture(Texture, gli::TARGET_CUBE_ARRAY, Texture.format())
+		: texture(Texture, gli::TARGET_CUBE_ARRAY, Texture.format(),
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles))
 	{}
 
 	inline texture_cube_array::texture_cube_array
@@ -73,5 +75,17 @@ namespace gli
 	inline void texture_cube_array::store(extent_type const& TexelCoord, size_type Layer, size_type Face, size_type Level, gen_type const& Texel)
 	{
 		this->texture::store<gen_type>(texture::extent_type(TexelCoord, 0), Layer, Face, Level, Texel);
+	}
+
+	template <typename gen_type>
+	inline gen_type texture_cube_array::load_raw(extent_type const& TexelCoord, size_type Layer, size_type Face, size_type Level) const
+	{
+		return this->texture::load_raw<gen_type>(texture::extent_type(TexelCoord, 0), Layer, Face, Level);
+	}
+
+	template <typename gen_type>
+	inline void texture_cube_array::store_raw(extent_type const& TexelCoord, size_type Layer, size_type Face, size_type Level, gen_type const& Texel)
+	{
+		this->texture::store_raw<gen_type>(texture::extent_type(TexelCoord, 0), Layer, Face, Level, Texel);
 	}
 }//namespace gli

@@ -1,3 +1,5 @@
+#include "swizzle.hpp"
+
 namespace gli{
 namespace detail
 {
@@ -46,7 +48,8 @@ namespace detail
 			Texture.extent(),
 			Texture.layers(),
 			Texture.faces(),
-			Texture.levels());
+			Texture.levels(),
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 
 		detail::duplicate_images(
 			Texture, Duplicate,
@@ -66,7 +69,8 @@ namespace detail
 			Texture.texture::extent(),
 			Texture.layers(),
 			Texture.faces(),
-			Texture.levels());
+			Texture.levels(),
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 
 		detail::duplicate_images(
 			Texture, Duplicate,
@@ -88,7 +92,8 @@ namespace detail
 			Texture.extent(),
 			Texture.layers(),
 			Texture.faces(),
-			Texture.levels());
+			Texture.levels(),
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Format).Swizzles));
 
 		detail::duplicate_images(
 			Texture, Duplicate,

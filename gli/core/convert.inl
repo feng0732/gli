@@ -16,11 +16,12 @@ namespace gli
 		GLI_ASSERT(has_decoder(Texture.format()) || !is_compressed(Texture.format()));
 		GLI_ASSERT(!is_compressed(Format));
 
-		fetch_type Fetch = detail::convert<texture_type, T, defaultp>::call(Texture.format()).Fetch;
-		write_type Write = detail::convert<texture_type, T, defaultp>::call(Format).Write;
-
-		texture Storage(Texture.target(), Format, Texture.texture::extent(), Texture.layers(), Texture.faces(), Texture.levels(), Texture.swizzles());
+		texture Storage(Texture.target(), Format, Texture.texture::extent(), Texture.layers(), Texture.faces(), Texture.levels(),
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Format).Swizzles));
 		texture_type Copy(Storage);
+
+		fetch_type Fetch = detail::convert<texture_type, T, defaultp>::call(Texture.format(), Texture.swizzles()).Fetch;
+		write_type Write = detail::convert<texture_type, T, defaultp>::call(Format, Copy.swizzles()).Write;
 
 		for(size_type Layer = 0; Layer < Texture.layers(); ++Layer)
 		for(size_type Face = 0; Face < Texture.faces(); ++Face)

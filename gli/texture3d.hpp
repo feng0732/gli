@@ -62,6 +62,14 @@ namespace gli
 		/// Write a texel to a texture. The texture format must be uncompressed.
 		template <typename gen_type>
 		void store(extent_type const& TexelCoord, size_type Level, gen_type const& Texel);
+
+		/// Raw texel access bypassing the texture swizzle, used by conversion paths which
+		/// apply the swizzle themselves on the decoded texel.
+		template <typename gen_type>
+		gen_type load_raw(extent_type const& TexelCoord, size_type Level) const;
+
+		template <typename gen_type>
+		void store_raw(extent_type const& TexelCoord, size_type Level, gen_type const& Texel);
 	};
 }//namespace gli
 

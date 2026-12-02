@@ -193,6 +193,16 @@ namespace gli
 		template <typename gen_type>
 		void store(extent_type const& TexelCoord, size_type Layer, size_type Face, size_type Level, gen_type const& Texel);
 
+		/// Fetch a texel from the raw storage without applying the texture swizzle.
+		/// Used by conversion paths which apply the swizzle themselves on the decoded texel.
+		template <typename gen_type>
+		gen_type load_raw(extent_type const & TexelCoord, size_type Layer, size_type Face, size_type Level) const;
+
+		/// Write a texel to the raw storage without applying the texture swizzle.
+		/// Used by conversion paths which apply the swizzle themselves on the decoded texel.
+		template <typename gen_type>
+		void store_raw(extent_type const& TexelCoord, size_type Layer, size_type Face, size_type Level, gen_type const& Texel);
+
 	protected:
 		std::shared_ptr<storage_type> Storage;
 		target_type Target;

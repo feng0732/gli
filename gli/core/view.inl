@@ -1,3 +1,5 @@
+#include "swizzle.hpp"
+
 namespace gli
 {
 	inline image view(image const& Image)
@@ -33,7 +35,8 @@ namespace gli
 			Texture, Texture.target(), Texture.format(),
 			Texture.base_layer() + BaseLayer, Texture.base_layer() + MaxLayer,
 			Texture.base_face() + BaseFace, Texture.base_face() + MaxFace,
-			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel);
+			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 
 	template <typename texType>
@@ -42,7 +45,7 @@ namespace gli
 		GLI_ASSERT(!Texture.empty());
 		GLI_ASSERT(block_size(Texture.format()) == block_size(Format));
 
-		return texture(Texture, Texture.target(), Format);
+		return texture(Texture, Texture.target(), Format, detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Format).Swizzles));
 	}
 
 	inline texture view
@@ -58,7 +61,8 @@ namespace gli
 			Texture, TARGET_1D, Texture.format(),
 			Texture.base_layer(), Texture.max_layer(),
 			Texture.base_face(), Texture.max_face(),
-			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel);
+			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 
 	inline texture view
@@ -76,7 +80,8 @@ namespace gli
 			Texture, TARGET_1D_ARRAY, Texture.format(),
 			Texture.base_layer() + BaseLayer, Texture.base_layer() + MaxLayer,
 			Texture.base_face(), Texture.max_face(),
-			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel);
+			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 
 	inline texture view
@@ -92,7 +97,8 @@ namespace gli
 			Texture, TARGET_2D, Texture.format(),
 			Texture.base_layer(), Texture.max_layer(),
 			Texture.base_face(), Texture.max_face(),
-			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel);
+			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 
 	inline texture view
@@ -110,7 +116,8 @@ namespace gli
 			Texture, TARGET_2D_ARRAY, Texture.format(),
 			Texture.base_layer() + BaseLayer, Texture.base_layer() + MaxLayer,
 			Texture.base_face(), Texture.max_face(),
-			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel);
+			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 
 	inline texture view
@@ -126,7 +133,8 @@ namespace gli
 			Texture, TARGET_3D, Texture.format(),
 			Texture.base_layer(), Texture.max_layer(),
 			Texture.base_face(), Texture.max_face(),
-			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel);
+			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 
 	inline texture view
@@ -144,7 +152,8 @@ namespace gli
 			Texture, TARGET_CUBE, Texture.format(),
 			Texture.base_layer(), Texture.max_layer(),
 			Texture.base_face(), Texture.base_face() + MaxFace,
-			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel);
+			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 
 	inline texture view
@@ -164,6 +173,7 @@ namespace gli
 			Texture, TARGET_CUBE_ARRAY, Texture.format(),
 			Texture.base_layer() + BaseLayer, Texture.base_layer() + MaxLayer,
 			Texture.base_face() + BaseFace, Texture.base_face() + MaxFace,
-			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel);
+			Texture.base_level() + BaseLevel, Texture.base_level() + MaxLevel,
+			detail::view_swizzle(Texture.swizzles(), detail::get_format_info(Texture.format()).Swizzles));
 	}
 }//namespace gli
