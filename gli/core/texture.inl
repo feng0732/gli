@@ -276,7 +276,12 @@ namespace gli
 	{
 		GLI_ASSERT(!this->empty());
 
-		memset(this->data(), 0, this->size());
+		// Clear every image of the view individually: a view might isolate a subset of
+		// levels or faces which isn't a single contiguous memory range of the storage.
+		for(size_type Layer = 0; Layer < this->layers(); ++Layer)
+		for(size_type Face = 0; Face < this->faces(); ++Face)
+		for(size_type Level = 0; Level < this->levels(); ++Level)
+			memset(this->data(Layer, Face, Level), 0, this->size(Level));
 	}
 
 	template <typename gen_type>
@@ -286,11 +291,16 @@ namespace gli
 		GLI_ASSERT(!this->empty());
 		GLI_ASSERT(block_size(this->format()) == sizeof(gen_type));
 
-		gen_type* Data = this->data<gen_type>();
-		size_type const BlockCount = this->size<gen_type>();
+		for(size_type Layer = 0; Layer < this->layers(); ++Layer)
+		for(size_type Face = 0; Face < this->faces(); ++Face)
+		for(size_type Level = 0; Level < this->levels(); ++Level)
+		{
+			gen_type* Data = this->data<gen_type>(Layer, Face, Level);
+			size_type const BlockCount = this->size<gen_type>(Level);
 
-		for(size_type BlockIndex = 0; BlockIndex < BlockCount; ++BlockIndex)
-			*(Data + BlockIndex) = Texel;
+			for(size_type BlockIndex = 0; BlockIndex < BlockCount; ++BlockIndex)
+				*(Data + BlockIndex) = Texel;
+		}
 	}
 
 	template <typename gen_type>
@@ -301,7 +311,9 @@ namespace gli
 		GLI_ASSERT(block_size(this->format()) == sizeof(gen_type));
 		GLI_ASSERT(Layer >= 0 && Layer < this->layers() && Face >= 0 && Face < this->faces() && Level >= 0 && Level < this->levels());
 
-		size_type const BlockCount = this->Storage->level_size(Level) / sizeof(gen_type);
+		// Level is relative to the view: use the cache so that the base level of the
+		// view is taken into account instead of indexing the storage directly.
+		size_type const BlockCount = this->size<gen_type>(Level);
 		gen_type* Data = this->data<gen_type>(Layer, Face, Level);
 		for(size_type BlockIndex = 0; BlockIndex < BlockCount; ++BlockIndex)
 			*(Data + BlockIndex) = BlockData;
@@ -315,16 +327,22 @@ namespace gli
 		gen_type const& BlockData
 	)
 	{
-		storage_type::size_type const BaseOffset = this->Storage->base_offset(Layer, Face, Level);
-		storage_type::data_type* const BaseAddress = this->Storage->data() + BaseOffset;
+		storage_type::data_type* const BaseAddress = static_cast<storage_type::data_type*>(this->data(Layer, Face, Level));
 
-		extent_type BlockOffset(TexelOffset / this->Storage->block_extent());
-		extent_type const BlockExtent(TexelExtent / this->Storage->block_extent() + BlockOffset);
-		for(; BlockOffset.z < BlockExtent.z; ++BlockOffset.z)
-		for(; BlockOffset.y < BlockExtent.y; ++BlockOffset.y)
-		for(; BlockOffset.x < BlockExtent.x; ++BlockOffset.x)
+		// The storage is addressed in blocks: the stride of a row is the source block
+		// count, not the texel extent of the view. Using the block count keeps the
+		// addressing valid for compressed, odd and padded levels as well as for
+		// reinterpreted views which share the same block size.
+		extent_type const BlockExtent(gli::block_extent(this->format()));
+		extent_type const BlockCount = this->Storage->block_count(this->base_level() + Level);
+		extent_type BlockOffset(TexelOffset / BlockExtent);
+		extent_type BlockEnd(BlockOffset + TexelExtent / BlockExtent);
+		BlockEnd = glm::min(BlockEnd, BlockCount);
+		for(; BlockOffset.z < BlockEnd.z; ++BlockOffset.z)
+		for(; BlockOffset.y < BlockEnd.y; ++BlockOffset.y)
+		for(; BlockOffset.x < BlockEnd.x; ++BlockOffset.x)
 		{
-			gli::size_t const Offset = this->Storage->image_offset(BlockOffset, this->extent(Level)) * this->Storage->block_size();
+			gli::size_t const Offset = this->Storage->image_offset(BlockOffset, BlockCount) * this->Storage->block_size();
 			gen_type* const BlockAddress = reinterpret_cast<gen_type* const>(BaseAddress + Offset);
 			*BlockAddress = BlockData;
 		}

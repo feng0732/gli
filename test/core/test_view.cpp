@@ -2,6 +2,7 @@
 #include <gli/duplicate.hpp>
 #include <gli/levels.hpp>
 #include <gli/comparison.hpp>
+#include <gli/sampler2d_array.hpp>
 
 namespace dim
 {
@@ -757,6 +758,287 @@ namespace size
 	}
 }//namespace size
 
+namespace layers
+{
+	// Normalize the extent of any texture type to a three dimensional extent so that
+	// typed views can be compared against the generic source texture.
+	inline gli::texture::extent_type to_extent3(gli::texture::extent_type const & Extent)
+	{
+		return Extent;
+	}
+
+	inline gli::texture::extent_type to_extent3(gli::extent2d const & Extent)
+	{
+		return gli::texture::extent_type(Extent, 1);
+	}
+
+	inline gli::texture::extent_type to_extent3(gli::extent1d const & Extent)
+	{
+		return gli::texture::extent_type(Extent.x, 1, 1);
+	}
+
+	// A view isolating layers, faces and levels must keep, for each image, the offset,
+	// the extent and the level size of the source storage it references.
+	template <typename texType>
+	int check(gli::texture const & Src, texType const & View,
+		gli::texture::size_type BaseLayer, gli::texture::size_type MaxLayer,
+		gli::texture::size_type BaseFace, gli::texture::size_type MaxFace,
+		gli::texture::size_type BaseLevel, gli::texture::size_type MaxLevel)
+	{
+		int Error(0);
+
+		Error += View.layers() == MaxLayer - BaseLayer + 1 ? 0 : 1;
+		Error += View.faces() == MaxFace - BaseFace + 1 ? 0 : 1;
+		Error += View.levels() == MaxLevel - BaseLevel + 1 ? 0 : 1;
+		Error += View.base_layer() == Src.base_layer() + BaseLayer ? 0 : 1;
+		Error += View.base_face() == Src.base_face() + BaseFace ? 0 : 1;
+		Error += View.base_level() == Src.base_level() + BaseLevel ? 0 : 1;
+
+		for(gli::texture::size_type Layer = 0; Layer < View.layers(); ++Layer)
+		for(gli::texture::size_type Face = 0; Face < View.faces(); ++Face)
+		for(gli::texture::size_type Level = 0; Level < View.levels(); ++Level)
+		{
+			Error += View.data(Layer, Face, Level) == Src.data(BaseLayer + Layer, BaseFace + Face, BaseLevel + Level) ? 0 : 1;
+			Error += View.size(Level) == Src.size(BaseLevel + Level) ? 0 : 1;
+			Error += to_extent3(View.extent(Level)) == Src.extent(BaseLevel + Level) ? 0 : 1;
+		}
+
+		return Error;
+	}
+
+	int run()
+	{
+		int Error = 0;
+
+		// Non square, odd dimensions and multiple layers with a partial mipmap chain
+		{
+			gli::texture Src(gli::TARGET_2D_ARRAY, gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture::extent_type(7, 5, 1), 3, 1, 4);
+			gli::texture View(gli::view(Src, 1, 2, 0, 0, 1, 2));
+
+			Error += check(Src, View, 1, 2, 0, 0, 1, 2);
+
+			Error += View.size() == 2 * (Src.size(1) + Src.size(2)) ? 0 : 1;
+			Error += View.extent(0) == gli::texture::extent_type(3, 2, 1) ? 0 : 1;
+			Error += View.extent(1) == gli::texture::extent_type(1, 1, 1) ? 0 : 1;
+		}
+
+		// 1d array view with an odd extent
+		{
+			gli::texture Src(gli::TARGET_1D_ARRAY, gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture::extent_type(9, 1, 1), 4, 1, 3);
+			gli::texture View(gli::view(Src, 2, 3, 0, 0, 1, 2));
+
+			Error += check(Src, View, 2, 3, 0, 0, 1, 2);
+		}
+
+		// 3d view with non square, odd dimensions
+		{
+			gli::texture Src(gli::TARGET_3D, gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture::extent_type(9, 5, 3), 1, 1, 3);
+			gli::texture View(gli::view(Src, 0, 0, 0, 0, 1, 2));
+
+			Error += check(Src, View, 0, 0, 0, 0, 1, 2);
+		}
+
+		// Cube view selecting a subset of faces: the face offset must be preserved.
+		// The typed overload must be used so that the specialized view function is
+		// exercised, not only the generic texture one.
+		{
+			gli::texture_cube Src(gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture_cube::extent_type(6), 3);
+			gli::texture_cube View(gli::view(Src, 2, 4, 1, 2));
+
+			Error += check(Src, View, 0, 0, 2, 4, 1, 2);
+
+			Error += View.faces() == 3 ? 0 : 1;
+			Error += View.base_face() == 2 ? 0 : 1;
+			Error += View.max_face() == 4 ? 0 : 1;
+
+			for(gli::texture::size_type Face = 0; Face < View.faces(); ++Face)
+			for(gli::texture::size_type Level = 0; Level < View.levels(); ++Level)
+				Error += View.data(0, Face, Level) == Src.data(0, 2 + Face, 1 + Level) ? 0 : 1;
+		}
+
+		// Cube array view selecting layers and faces
+		{
+			gli::texture_cube_array Src(gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture_cube_array::extent_type(3), 3, 2);
+			gli::texture_cube_array View(gli::view(Src, 1, 2, 1, 3, 1, 1));
+
+			Error += check(Src, View, 1, 2, 1, 3, 1, 1);
+
+			Error += View.layers() == 2 && View.faces() == 3 && View.levels() == 1 ? 0 : 1;
+
+			for(gli::texture::size_type Layer = 0; Layer < View.layers(); ++Layer)
+			for(gli::texture::size_type Face = 0; Face < View.faces(); ++Face)
+				Error += View.data(Layer, Face, 0) == Src.data(1 + Layer, 1 + Face, 1) ? 0 : 1;
+		}
+
+		// A view of a view must compose the offsets without losing them
+		{
+			gli::texture_cube Src(gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture_cube::extent_type(4), 3);
+			gli::texture_cube Inner(gli::view(Src, 1, 4, 0, 2));
+			gli::texture_cube Outer(gli::view(Inner, 2, 3, 1, 2));
+
+			Error += Outer.base_face() == 3 && Outer.max_face() == 4 ? 0 : 1;
+			Error += Outer.base_level() == 1 && Outer.max_level() == 2 ? 0 : 1;
+
+			for(gli::texture::size_type Face = 0; Face < Outer.faces(); ++Face)
+			for(gli::texture::size_type Level = 0; Level < Outer.levels(); ++Level)
+				Error += Outer.data(0, Face, Level) == Src.data(0, 3 + Face, 1 + Level) ? 0 : 1;
+		}
+
+		return Error;
+	}
+}//namespace layers
+
+namespace crossing
+{
+	// Writing an image through a view must not leak into the images adjacent to the
+	// view in the storage.
+	int run()
+	{
+		int Error = 0;
+
+		glm::u8vec4 const Black(0, 0, 0, 0);
+		glm::u8vec4 const Color(1, 2, 3, 4);
+
+		gli::texture Texture(gli::TARGET_2D_ARRAY, gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture::extent_type(8, 8, 1), 3, 1, 4);
+		Texture.clear(Black);
+
+		gli::texture View(gli::view(Texture, 1, 1, 0, 0, 2, 3));
+		View.clear(Color);
+
+		for(gli::texture::size_type Layer = 0; Layer < Texture.layers(); ++Layer)
+		for(gli::texture::size_type Level = 0; Level < Texture.levels(); ++Level)
+		{
+			glm::u8vec4 const* Data = Texture.data<glm::u8vec4>(Layer, 0, Level);
+			bool const InView = Layer == 1 && (Level == 2 || Level == 3);
+
+			bool IsColor = true;
+			for(gli::texture::size_type Texel = 0, TexelCount = Texture.size(Level) / sizeof(glm::u8vec4); Texel < TexelCount; ++Texel)
+				IsColor = IsColor && Data[Texel] == Color;
+
+			Error += InView == IsColor ? 0 : 1;
+		}
+
+		return Error;
+	}
+}//namespace crossing
+
+namespace reinterpret
+{
+	// Reinterpreting a compressed, padded storage with a compatible format must keep
+	// the per level offsets and sizes of the source. The extent of the view is
+	// expressed in the block grid of the view format so that the stride of each level
+	// remains consistent with the storage it references.
+	int run()
+	{
+		int Error = 0;
+
+		gli::texture Src(gli::TARGET_2D_ARRAY, gli::FORMAT_RGB_DXT1_UNORM_BLOCK8, gli::texture::extent_type(9, 5, 1), 3, 1, 3);
+		gli::texture View(gli::view(Src, gli::FORMAT_RG32_UINT_PACK32));
+
+		Error += View.size() == Src.size() ? 0 : 1;
+
+		for(gli::texture::size_type Layer = 0; Layer < View.layers(); ++Layer)
+		for(gli::texture::size_type Level = 0; Level < View.levels(); ++Level)
+		{
+			Error += View.data(Layer, 0, Level) == Src.data(Layer, 0, Level) ? 0 : 1;
+			Error += View.size(Level) == Src.size(Level) ? 0 : 1;
+		}
+
+		// The block count of a level is the same in the source and the view, the view
+		// extent must therefore be the block count expanded by the view block extent.
+		glm::ivec3 const ViewBlockExtent = gli::block_extent(gli::FORMAT_RG32_UINT_PACK32);
+		glm::ivec3 const SourceBlockExtent = gli::block_extent(gli::FORMAT_RGB_DXT1_UNORM_BLOCK8);
+
+		for(gli::texture::size_type Level = 0; Level < View.levels(); ++Level)
+		{
+			glm::ivec3 const BlockCount = glm::ceilMultiple(Src.extent(Level), SourceBlockExtent) / SourceBlockExtent;
+			Error += View.extent(Level) == gli::texture::extent_type(BlockCount * ViewBlockExtent) ? 0 : 1;
+		}
+
+		// The view block grid of the odd level is 3x2 blocks, not the 2x1 texels that
+		// a naive texel division would produce.
+		Error += View.extent(0) == gli::texture::extent_type(3, 2, 1) ? 0 : 1;
+		Error += View.extent(1) == gli::texture::extent_type(1, 1, 1) ? 0 : 1;
+
+		return Error;
+	}
+}//namespace reinterpret
+
+namespace addressing
+{
+	// load and store of a view must use the level stride of the storage: a view of a
+	// subset of levels must read and write the image it references and nothing else.
+	int run()
+	{
+		int Error = 0;
+
+		gli::texture Texture(gli::TARGET_2D_ARRAY, gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture::extent_type(6, 4, 1), 2, 1, 4);
+
+		glm::u8vec4 const Value(11, 22, 33, 44);
+
+		for(gli::texture::size_type Layer = 0; Layer < Texture.layers(); ++Layer)
+		for(gli::texture::size_type Level = 0; Level < Texture.levels(); ++Level)
+			Texture.clear<glm::u8vec4>(Layer, 0, Level, glm::u8vec4(0));
+
+		gli::texture View(gli::view(Texture, 1, 1, 0, 0, 1, 2));
+
+		for(gli::texture::size_type Layer = 0; Layer < View.layers(); ++Layer)
+		for(gli::texture::size_type Level = 0; Level < View.levels(); ++Level)
+		{
+			gli::texture::extent_type const Extent = View.extent(Level);
+			for(int y = 0; y < Extent.y; ++y)
+			for(int x = 0; x < Extent.x; ++x)
+				View.store<glm::u8vec4>(gli::texture::extent_type(x, y, 0), Layer, 0, Level, Value);
+		}
+
+		for(gli::texture::size_type Layer = 0; Layer < Texture.layers(); ++Layer)
+		for(gli::texture::size_type Level = 0; Level < Texture.levels(); ++Level)
+		{
+			bool const InView = Layer == 1 && (Level == 1 || Level == 2);
+
+			gli::u8vec4 const* Data = Texture.data<glm::u8vec4>(Layer, 0, Level);
+			for(gli::texture::size_type Texel = 0, TexelCount = Texture.size(Level) / sizeof(glm::u8vec4); Texel < TexelCount; ++Texel)
+				Error += (Data[Texel] == Value) == InView ? 0 : 1;
+		}
+
+		// The values read back through the view are the values written through it.
+		for(gli::texture::size_type Layer = 0; Layer < View.layers(); ++Layer)
+		for(gli::texture::size_type Level = 0; Level < View.levels(); ++Level)
+		{
+			gli::texture::extent_type const Extent = View.extent(Level);
+			for(int y = 0; y < Extent.y; ++y)
+			for(int x = 0; x < Extent.x; ++x)
+				Error += View.load<glm::u8vec4>(gli::texture::extent_type(x, y, 0), Layer, 0, Level) == Value ? 0 : 1;
+		}
+
+		// The same invariant must hold for the sampler clear path which writes a view
+		// through the convert interface. The view keeps all the layers but only the two
+		// first levels out of four, so the images it references are not contiguous with
+		// the remaining levels of each layer.
+		{
+			for(gli::texture::size_type Layer = 0; Layer < Texture.layers(); ++Layer)
+			for(gli::texture::size_type Level = 0; Level < Texture.levels(); ++Level)
+				Texture.clear<glm::u8vec4>(Layer, 0, Level, glm::u8vec4(0));
+
+			gli::texture ViewSampler(gli::view(Texture, 0, Texture.layers() - 1, 0, 0, 0, 1));
+			gli::fsampler2DArray Sampler(gli::texture2d_array(ViewSampler), gli::WRAP_CLAMP_TO_EDGE, gli::FILTER_NEAREST, gli::FILTER_NEAREST);
+			Sampler.clear(glm::vec4(1.0f));
+
+			for(gli::texture::size_type Layer = 0; Layer < Texture.layers(); ++Layer)
+			for(gli::texture::size_type Level = 0; Level < Texture.levels(); ++Level)
+			{
+				bool const InView = Level == 0 || Level == 1;
+
+				glm::u8vec4 const* Data = Texture.data<glm::u8vec4>(Layer, 0, Level);
+				for(gli::texture::size_type Texel = 0, TexelCount = Texture.size(Level) / sizeof(glm::u8vec4); Texel < TexelCount; ++Texel)
+					Error += (Data[Texel] == glm::u8vec4(255)) == InView ? 0 : 1;
+			}
+		}
+
+		return Error;
+	}
+}//namespace addressing
+
 int main()
 {
 	int Error = 0;
@@ -768,6 +1050,10 @@ int main()
 	Error += clear_cube::run();
 	Error += clear_cube_array::run();
 	Error += size::run();
+	Error += layers::run();
+	Error += crossing::run();
+	Error += reinterpret::run();
+	Error += addressing::run();
 
 	return Error;
 }

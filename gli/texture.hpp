@@ -243,8 +243,10 @@ namespace gli
 
 				for(size_type Level = 0; Level < this->Levels; ++Level)
 				{
-					extent_type const& SrcExtent = Storage.extent(BaseLevel + Level);
-					extent_type const& DstExtent = SrcExtent * block_extent(Format) / Storage.block_extent();
+					// The extent of a reinterpreted view is derived from the block layout of
+					// the source storage so that the extent, the level size and the linear
+					// addressing stay consistent for non square, odd and padded sizes.
+					extent_type const DstExtent = detail::compute_view_extent(Storage, Format, BaseLevel + Level);
 
 					this->ImageExtent[Level] = glm::max(DstExtent, extent_type(1));
 					this->ImageMemorySize[Level] = Storage.level_size(BaseLevel + Level);

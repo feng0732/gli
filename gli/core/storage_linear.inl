@@ -140,8 +140,10 @@ namespace gli
 		for(size_t BlockIndexY = 0, BlockCountY = BlockCount.y; BlockIndexY < BlockCountY; ++BlockIndexY)
 		{
 			extent_type const BlockIndex(0, BlockIndexY, BlockIndexZ);
-			gli::size_t const OffsetSrc = StorageSrc.image_offset(BlockIndexSrc + BlockIndex, StorageSrc.extent(LevelSrc)) * StorageSrc.block_size();
-			gli::size_t const OffsetDst = this->image_offset(BlockIndexDst + BlockIndex, this->extent(LevelDst)) * this->block_size();
+			// The stride of a row is the block count of the level, the storage is
+			// addressed in blocks therefore the texel extent must not be used here.
+			gli::size_t const OffsetSrc = StorageSrc.image_offset(BlockIndexSrc + BlockIndex, StorageSrc.block_count(LevelSrc)) * StorageSrc.block_size();
+			gli::size_t const OffsetDst = this->image_offset(BlockIndexDst + BlockIndex, this->block_count(LevelDst)) * this->block_size();
 			storage_linear::data_type const* const DataSrc = ImageSrc + OffsetSrc;
 			storage_linear::data_type* DataDst = ImageDst + OffsetDst;
 			memcpy(DataDst, DataSrc, this->block_size() * BlockCount.x);
@@ -183,4 +185,24 @@ namespace gli
 		// All the faces have the same size.
 		return this->face_size(BaseLevel, MaxLevel) * (MaxFace - BaseFace + 1);
 	}
+
+namespace detail
+{
+	/// Compute the extent of an image of an existing storage interpreted with Format.
+	/// The storage is laid out in blocks of its own format: a level is a grid of
+	/// block_count(Level) blocks. When the reinterpreted format keeps the same block
+	/// extent the logical extent of the storage level is preserved so that mipmap
+	/// levels keep their dimensions. Otherwise the extent is expressed with the block
+	/// count of the storage which keeps the stride and the addressing of the
+	/// reinterpreted view consistent, including for non square, odd and padded sizes.
+	inline extent3d compute_view_extent(storage_linear const& Storage, gli::format Format, storage_linear::size_type Level)
+	{
+		extent3d const BlockExtent = gli::block_extent(Format);
+
+		if(BlockExtent == Storage.block_extent())
+			return Storage.extent(Level);
+
+		return Storage.block_count(Level) * BlockExtent;
+	}
+}//namespace detail
 }//namespace gli

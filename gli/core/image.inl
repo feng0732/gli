@@ -158,10 +158,7 @@ namespace detail
 	{
 		GLI_ASSERT(!this->empty());
 
-		storage_linear::extent_type const& SrcExtent = this->Storage->extent(this->BaseLevel);
-		storage_linear::extent_type const& DstExtent = SrcExtent * block_extent(this->format()) / this->Storage->block_extent();
-
-		return glm::max(DstExtent, storage_linear::extent_type(1));
+		return glm::max(detail::compute_view_extent(*this->Storage, this->format(), this->BaseLevel), storage_linear::extent_type(1));
 	}
 
 	inline void* image::data()

@@ -13,17 +13,19 @@ namespace detail
 		GLI_ASSERT(BaseFace >= 0 && BaseFace <= MaxFace && MaxFace < Src.faces());
 		GLI_ASSERT(BaseLevel >= 0 && BaseLevel <= MaxLevel && MaxLevel < Src.levels());
 
-		texture::size_type LevelsSize = 0;
-		for(texture::size_type LevelIndex = 0; LevelIndex < MaxLevel - BaseLevel + 1; ++LevelIndex)
-		{
-			GLI_ASSERT(Dst.size(LevelIndex) == Src.size(LevelIndex));
-			LevelsSize += Dst.size(LevelIndex);
-		}
-
+		// The image of a level of a view isn't necessarily contiguous with the next one:
+		// a view can isolate levels, faces or layers of a larger storage. Copy each
+		// image individually so that the destination keeps the exact layout of the view.
 		for(texture::size_type LayerIndex = 0, LayerCount = MaxLayer - BaseLayer + 1; LayerIndex < LayerCount; ++LayerIndex)
 		for(texture::size_type FaceIndex = 0, FaceCount = MaxFace - BaseFace + 1; FaceIndex < FaceCount; ++FaceIndex)
+		for(texture::size_type LevelIndex = 0, LevelCount = MaxLevel - BaseLevel + 1; LevelIndex < LevelCount; ++LevelIndex)
 		{
-			memcpy(Dst.data(LayerIndex, FaceIndex, BaseLevel), Src.data(BaseLayer + LayerIndex, BaseFace + FaceIndex, BaseLevel), LevelsSize);
+			GLI_ASSERT(Dst.size(LevelIndex) == Src.size(BaseLevel + LevelIndex));
+
+			memcpy(
+				Dst.data(LayerIndex, FaceIndex, LevelIndex),
+				Src.data(BaseLayer + LayerIndex, BaseFace + FaceIndex, BaseLevel + LevelIndex),
+				Dst.size(LevelIndex));
 		}
 	}
 }//namespace detail
