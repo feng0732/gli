@@ -5,6 +5,12 @@ namespace gli
 	template <typename texture_type>
 	inline texture_type convert(texture_type const& Texture, format Format)
 	{
+		// An empty texture has no storage, layers or levels to convert. Return
+		// an empty texture of the same type instead of entering the decode loop
+		// with zero dimensions.
+		if(Texture.empty())
+			return texture_type();
+
 		typedef float T;
 		typedef typename texture::extent_type extent_type;
 		typedef typename texture_type::size_type size_type;
@@ -12,7 +18,6 @@ namespace gli
 		typedef typename detail::convert<texture_type, T, defaultp>::fetchFunc fetch_type;
 		typedef typename detail::convert<texture_type, T, defaultp>::writeFunc write_type;
 
-		GLI_ASSERT(!Texture.empty());
 		GLI_ASSERT(has_decoder(Texture.format()) || !is_compressed(Texture.format()));
 		GLI_ASSERT(!is_compressed(Format));
 

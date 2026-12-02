@@ -53,6 +53,59 @@ namespace detail
 		CONVERT_MODE_BC5SNORM
 	};
 
+	// Number of blocks covering each axis of a level. Dimensions that are not
+	// a multiple of the block extent still occupy a full edge block, so the
+	// block grid size is rounded UP (ceiling division). Using floor division
+	// here would give edge block rows/columns a wrong stride and make edge
+	// texels sample a neighbouring block.
+	inline extent3d block_grid_count(extent3d const& Extent, extent3d const& BlockExtent)
+	{
+		GLI_ASSERT(glm::all(glm::greaterThan(Extent, extent3d(0))));
+		GLI_ASSERT(glm::all(glm::greaterThan(BlockExtent, extent3d(0))));
+
+		return extent3d(
+			(Extent.x + BlockExtent.x - 1) / BlockExtent.x,
+			(Extent.y + BlockExtent.y - 1) / BlockExtent.y,
+			(Extent.z + BlockExtent.z - 1) / BlockExtent.z);
+	}
+
+	// Resolve the compressed block that contains TexelCoord within one level
+	// and the coordinate of the texel inside that block. The block index uses
+	// the same ceiling-rounded grid layout as storage_linear, and the in-block
+	// coordinate is restricted to the block's valid range, so edge blocks are
+	// decoded correctly without reading outside the level's block array or
+	// outside the addressed block.
+	template <typename BlockType>
+	inline BlockType const& resolve_block(
+		BlockType const* Data,
+		extent3d const& LevelExtent,
+		extent3d const& BlockExtent,
+		extent3d const& TexelCoord,
+		glm::ivec2& BlockTexelCoord)
+	{
+		extent3d const BlockCount = block_grid_count(LevelExtent, BlockExtent);
+		extent3d const BlockCoord(TexelCoord / BlockExtent);
+
+		BlockTexelCoord.x = TexelCoord.x - BlockCoord.x * BlockExtent.x;
+		BlockTexelCoord.y = TexelCoord.y - BlockCoord.y * BlockExtent.y;
+
+		// Only texels inside the texture extent are ever decoded; the remainder
+		// coordinate must stay within one block.
+		GLI_ASSERT(BlockCoord.x >= 0 && BlockCoord.x < BlockCount.x);
+		GLI_ASSERT(BlockCoord.y >= 0 && BlockCoord.y < BlockCount.y);
+		GLI_ASSERT(BlockCoord.z >= 0 && BlockCoord.z < BlockCount.z);
+		GLI_ASSERT(BlockTexelCoord.x >= 0 && BlockTexelCoord.x < BlockExtent.x);
+		GLI_ASSERT(BlockTexelCoord.y >= 0 && BlockTexelCoord.y < BlockExtent.y);
+
+		size_t const BlocksInSlice = static_cast<size_t>(BlockCount.x) * static_cast<size_t>(BlockCount.y);
+		size_t const BlockIndex =
+			static_cast<size_t>(BlockCoord.z) * BlocksInSlice
+			+ static_cast<size_t>(BlockCoord.y) * static_cast<size_t>(BlockCount.x)
+			+ static_cast<size_t>(BlockCoord.x);
+
+		return Data[BlockIndex];
+	}
+
 	template <typename textureType, typename genType>
 	struct accessFunc
 	{};
@@ -525,13 +578,11 @@ namespace detail
 			}
 			
 			const dxt1_block *Data = Texture.template data<dxt1_block>(Layer, Face, Level);
-			const gli::extent3d &BlockExtent = block_extent(Texture.format());
-			int WidthInBlocks = glm::max(1, Texture.extent(Level).x / BlockExtent.x);
-			int BlocksInSlice = glm::max(1, Texture.extent(Level).y / BlockExtent.y) * WidthInBlocks;
-			gli::extent3d BlockCoord(TexelCoord / BlockExtent);
-			glm::ivec2 TexelCoordInBlock(TexelCoord.x - (BlockCoord.x * BlockExtent.x), TexelCoord.y - (BlockCoord.y * BlockExtent.y));
-			
-			const dxt1_block &Block = Data[BlockCoord.z * BlocksInSlice + (BlockCoord.y * WidthInBlocks + BlockCoord.x)];
+			const gli::extent3d BlockExtent = block_extent(Texture.format());
+			const gli::extent3d LevelExtent = Texture.texture::extent(Level);
+			glm::ivec2 TexelCoordInBlock;
+
+			const dxt1_block &Block = resolve_block(Data, LevelExtent, BlockExtent, TexelCoord, TexelCoordInBlock);
 
 			return decompress_dxt1(Block, TexelCoordInBlock);
 		}
@@ -569,13 +620,11 @@ namespace detail
 			}
 
 			const dxt3_block *Data = Texture.template data<dxt3_block>(Layer, Face, Level);
-			const gli::extent3d &BlockExtent = block_extent(Texture.format());
-			int WidthInBlocks = glm::max(1, Texture.extent(Level).x / BlockExtent.x);
-			int BlocksInSlice = glm::max(1, Texture.extent(Level).y / BlockExtent.y) * WidthInBlocks;
-			gli::extent3d BlockCoord(TexelCoord / BlockExtent);
-			glm::ivec2 TexelCoordInBlock(TexelCoord.x - (BlockCoord.x * BlockExtent.x), TexelCoord.y - (BlockCoord.y * BlockExtent.y));
+			const gli::extent3d BlockExtent = block_extent(Texture.format());
+			const gli::extent3d LevelExtent = Texture.texture::extent(Level);
+			glm::ivec2 TexelCoordInBlock;
 
-			const dxt3_block &Block = Data[BlockCoord.z * BlocksInSlice + (BlockCoord.y * WidthInBlocks + BlockCoord.x)];
+			const dxt3_block &Block = resolve_block(Data, LevelExtent, BlockExtent, TexelCoord, TexelCoordInBlock);
 
 			return decompress_dxt3(Block, TexelCoordInBlock);
 		}
@@ -613,13 +662,11 @@ namespace detail
 			}
 
 			const dxt5_block *Data = Texture.template data<dxt5_block>(Layer, Face, Level);
-			const gli::extent3d &BlockExtent = block_extent(Texture.format());
-			int WidthInBlocks = glm::max(1, Texture.extent(Level).x / BlockExtent.x);
-			int BlocksInSlice = glm::max(1, Texture.extent(Level).y / BlockExtent.y) * WidthInBlocks;
-			gli::extent3d BlockCoord(TexelCoord / BlockExtent);
-			glm::ivec2 TexelCoordInBlock(TexelCoord.x - (BlockCoord.x * BlockExtent.x), TexelCoord.y - (BlockCoord.y * BlockExtent.y));
+			const gli::extent3d BlockExtent = block_extent(Texture.format());
+			const gli::extent3d LevelExtent = Texture.texture::extent(Level);
+			glm::ivec2 TexelCoordInBlock;
 
-			const dxt5_block &Block = Data[BlockCoord.z * BlocksInSlice + (BlockCoord.y * WidthInBlocks + BlockCoord.x)];
+			const dxt5_block &Block = resolve_block(Data, LevelExtent, BlockExtent, TexelCoord, TexelCoordInBlock);
 
 			return decompress_dxt5(Block, TexelCoordInBlock);
 		}
@@ -657,13 +704,11 @@ namespace detail
 			}
 
 			const bc4_block *Data = Texture.template data<bc4_block>(Layer, Face, Level);
-			const gli::extent3d &BlockExtent = block_extent(Texture.format());
-			int WidthInBlocks = glm::max(1, Texture.extent(Level).x / BlockExtent.x);
-			int BlocksInSlice = glm::max(1, Texture.extent(Level).y / BlockExtent.y) * WidthInBlocks;
-			gli::extent3d BlockCoord(TexelCoord / BlockExtent);
-			glm::ivec2 TexelCoordInBlock(TexelCoord.x - (BlockCoord.x * BlockExtent.x), TexelCoord.y - (BlockCoord.y * BlockExtent.y));
+			const gli::extent3d BlockExtent = block_extent(Texture.format());
+			const gli::extent3d LevelExtent = Texture.texture::extent(Level);
+			glm::ivec2 TexelCoordInBlock;
 
-			const bc4_block &Block = Data[BlockCoord.z * BlocksInSlice + (BlockCoord.y * WidthInBlocks + BlockCoord.x)];
+			const bc4_block &Block = resolve_block(Data, LevelExtent, BlockExtent, TexelCoord, TexelCoordInBlock);
 			
 			return decompress_bc4unorm(Block, TexelCoordInBlock);
 		}
@@ -701,13 +746,11 @@ namespace detail
 			}
 
 			const bc4_block *Data = Texture.template data<bc4_block>(Layer, Face, Level);
-			const gli::extent3d &BlockExtent = block_extent(Texture.format());
-			int WidthInBlocks = glm::max(1, Texture.extent(Level).x / BlockExtent.x);
-			int BlocksInSlice = glm::max(1, Texture.extent(Level).y / BlockExtent.y) * WidthInBlocks;
-			gli::extent3d BlockCoord(TexelCoord / BlockExtent);
-			glm::ivec2 TexelCoordInBlock(TexelCoord.x - (BlockCoord.x * BlockExtent.x), TexelCoord.y - (BlockCoord.y * BlockExtent.y));
+			const gli::extent3d BlockExtent = block_extent(Texture.format());
+			const gli::extent3d LevelExtent = Texture.texture::extent(Level);
+			glm::ivec2 TexelCoordInBlock;
 
-			const bc4_block &Block = Data[BlockCoord.z * BlocksInSlice + (BlockCoord.y * WidthInBlocks + BlockCoord.x)];
+			const bc4_block &Block = resolve_block(Data, LevelExtent, BlockExtent, TexelCoord, TexelCoordInBlock);
 
 			return decompress_bc4snorm(Block, TexelCoordInBlock);
 		}
@@ -745,13 +788,11 @@ namespace detail
 			}
 
 			const bc5_block *Data = Texture.template data<bc5_block>(Layer, Face, Level);
-			const gli::extent3d &BlockExtent = block_extent(Texture.format());
-			int WidthInBlocks = glm::max(1, Texture.extent(Level).x / BlockExtent.x);
-			int BlocksInSlice = glm::max(1, Texture.extent(Level).y / BlockExtent.y) * WidthInBlocks;
-			gli::extent3d BlockCoord(TexelCoord / BlockExtent);
-			glm::ivec2 TexelCoordInBlock(TexelCoord.x - (BlockCoord.x * BlockExtent.x), TexelCoord.y - (BlockCoord.y * BlockExtent.y));
+			const gli::extent3d BlockExtent = block_extent(Texture.format());
+			const gli::extent3d LevelExtent = Texture.texture::extent(Level);
+			glm::ivec2 TexelCoordInBlock;
 
-			const bc5_block &Block = Data[BlockCoord.z * BlocksInSlice + (BlockCoord.y * WidthInBlocks + BlockCoord.x)];
+			const bc5_block &Block = resolve_block(Data, LevelExtent, BlockExtent, TexelCoord, TexelCoordInBlock);
 
 			return decompress_bc5unorm(Block, TexelCoordInBlock);
 		}
@@ -789,13 +830,11 @@ namespace detail
 			}
 
 			const bc5_block *Data = Texture.template data<bc5_block>(Layer, Face, Level);
-			const gli::extent3d &BlockExtent = block_extent(Texture.format());
-			int WidthInBlocks = glm::max(1, Texture.extent(Level).x / BlockExtent.x);
-			int BlocksInSlice = glm::max(1, Texture.extent(Level).y / BlockExtent.y) * WidthInBlocks;
-			gli::extent3d BlockCoord(TexelCoord / BlockExtent);
-			glm::ivec2 TexelCoordInBlock(TexelCoord.x - (BlockCoord.x * BlockExtent.x), TexelCoord.y - (BlockCoord.y * BlockExtent.y));
+			const gli::extent3d BlockExtent = block_extent(Texture.format());
+			const gli::extent3d LevelExtent = Texture.texture::extent(Level);
+			glm::ivec2 TexelCoordInBlock;
 
-			const bc5_block &Block = Data[BlockCoord.z * BlocksInSlice + (BlockCoord.y * WidthInBlocks + BlockCoord.x)];
+			const bc5_block &Block = resolve_block(Data, LevelExtent, BlockExtent, TexelCoord, TexelCoordInBlock);
 
 			return decompress_bc5snorm(Block, TexelCoordInBlock);
 		}
