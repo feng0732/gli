@@ -61,6 +61,7 @@ namespace gli
 #include "duplicate.hpp"
 #include "convert.hpp"
 #include "view.hpp"
+#include "sparse_mipmap.hpp"
 #include "comparison.hpp"
 
 #include "reduce.hpp"
