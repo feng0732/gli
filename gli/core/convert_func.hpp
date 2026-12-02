@@ -12,6 +12,8 @@
 #include "./bc.hpp"
 #include <glm/gtc/packing.hpp>
 #include <glm/gtc/color_space.hpp>
+#include <glm/gtx/component_wise.hpp>
+#include <cmath>
 #include <limits>
 
 namespace gli{
@@ -167,6 +169,64 @@ namespace detail
 		}
 	};
 
+	// Convert a normalized float texel back to the integer domain.
+	//
+	// The value is clamped to the normalized range of the destination format
+	// ([0, 1] for unsigned formats, [-1, 1] for signed formats) so that negative
+	// values and out of range values cannot wrap around the integer type. NaN
+	// is mapped to the neutral code (0) and +Inf/-Inf saturate to the format
+	// limits.
+	//
+	// Unsigned formats keep the historical truncation of glm::compScale so
+	// texels such as 0.5 map onto Max / 2 instead of round to the nearest code.
+	// Signed formats cannot use that truncation because compNormalize maps the
+	// code range onto [-1, 1] with Min != -Max and truncation would bias the
+	// low half by one code, so they use the exact inverse of compNormalize with
+	// round-to-nearest. Both mappings make an integer -> float -> integer round
+	// trip lossless for every representable code.
+	template <typename T, typename retType, length_t L, qualifier P>
+	vec<L, T, P> compScaleNorm(vec<L, retType, P> const & v)
+	{
+		vec<L, retType, P> Scaled(v);
+
+		if(std::numeric_limits<T>::is_signed)
+		{
+			Scaled = clamp(Scaled, static_cast<retType>(-1), static_cast<retType>(1));
+
+			// Invert the normalisation used by compNormalize:
+			//   normalized = (code - Min) / (Max - Min) * 2 - 1
+			//   code       = round((normalized + 1) * 0.5 * (Max - Min) + Min)
+			retType const Min = static_cast<retType>(std::numeric_limits<T>::min());
+			retType const Span = static_cast<retType>(std::numeric_limits<T>::max()) - Min;
+			for(length_t i = 0; i < L; ++i)
+				Scaled[i] = round((Scaled[i] + static_cast<retType>(1)) * static_cast<retType>(0.5) * Span + Min);
+		}
+		else
+		{
+			Scaled = clamp(Scaled, static_cast<retType>(0), static_cast<retType>(1));
+			Scaled *= static_cast<retType>(std::numeric_limits<T>::max());
+			for(length_t i = 0; i < L; ++i)
+				Scaled[i] = std::trunc(Scaled[i]);
+		}
+
+		vec<L, T, P> Result(0);
+		for(length_t i = 0; i < L; ++i)
+		{
+			// NaN maps to the neutral integer code (0); everything else is
+			// clamped to the type's numeric limits before narrowing.
+			if(std::isnan(v[i]))
+				Result[i] = static_cast<T>(0);
+			else
+			{
+				retType const Min = static_cast<retType>(std::numeric_limits<T>::min());
+				retType const Max = static_cast<retType>(std::numeric_limits<T>::max());
+				Result[i] = static_cast<T>(clamp(Scaled[i], Min, Max));
+			}
+		}
+
+		return Result;
+	}
+
 	// convertFunc class
 
 	template <typename textureType, typename retType, length_t L, typename T, qualifier P, convertMode mode = CONVERT_MODE_CAST, bool isSamplerFloat = false>
@@ -211,7 +271,7 @@ namespace detail
 		static void write(textureType & Texture, typename textureType::extent_type const & TexelCoord, typename textureType::size_type Layer, typename textureType::size_type Face, typename textureType::size_type Level, vec<4, retType, P> const & Texel)
 		{
 			static_assert(std::numeric_limits<retType>::is_iec559, "CONVERT_MODE_NORM requires a float sampler");
-			access::store(Texture, TexelCoord, Layer, Face, Level, compScale<T>(vec<L, retType, P>(Texel)));
+			access::store(Texture, TexelCoord, Layer, Face, Level, compScaleNorm<T, retType, L, P>(vec<L, retType, P>(Texel)));
 		}
 	};
 
@@ -229,7 +289,7 @@ namespace detail
 		static void write(textureType & Texture, typename textureType::extent_type const & TexelCoord, typename textureType::size_type Layer, typename textureType::size_type Face, typename textureType::size_type Level, vec<4, retType, P> const & Texel)
 		{
 			static_assert(std::numeric_limits<retType>::is_iec559, "CONVERT_MODE_SRGB requires a float sampler");
-			access::store(Texture, TexelCoord, Layer, Face, Level, gli::compScale<T>(convertLinearToSRGB(vec<L, retType, P>(Texel))));
+			access::store(Texture, TexelCoord, Layer, Face, Level, compScaleNorm<T, retType, L, P>(convertLinearToSRGB(vec<L, retType, P>(Texel))));
 		}
 	};
 

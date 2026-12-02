@@ -9,7 +9,11 @@
 #include <gli/generate_mipmaps.hpp>
 #include <glm/gtc/epsilon.hpp>
 #include <glm/gtx/vec_swizzle.hpp>
+#include <cmath>
+#include <cstddef>
 #include <ctime>
+#include <limits>
+#include <vector>
 
 namespace
 {
@@ -745,6 +749,492 @@ namespace rg_bc5unorm
 	}
 }//namespace rg_bc5unorm
 
+///////////////////////////////////////
+// Behavioural coverage of the normalised integer <-> float conversions.
+//
+// Each test drives the public gli::convert entry point and observes the final
+// stored texel (load<...>), so the assertions cover the complete conversion
+// path rather than a single intermediate sample.
+///////////////////////////////////////
+
+namespace convert_norm_unsigned_to_float
+{
+	// An unsigned normalised format is read back as code / Max: the endpoint
+	// codes must be exactly 0.0 and 1.0 and every other code must match the
+	// expected ratio, not just one representative mid value.
+	template <typename IntegerType, typename VecType>
+	int test(gli::format Format, unsigned int MaxCode)
+	{
+		int Error = 0;
+
+		gli::texture2d Source(Format, gli::texture2d::extent_type(6), 1);
+
+		unsigned int const Codes[6] =
+		{
+			0u,
+			1u,
+			MaxCode / 4u,
+			MaxCode / 2u,
+			MaxCode - 1u,
+			MaxCode
+		};
+
+		for(int i = 0; i < 6; ++i)
+			Source.store(gli::texture2d::extent_type(i, 0), 0, VecType(static_cast<IntegerType>(Codes[i])));
+
+		gli::texture2d Converted = gli::convert(Source, gli::FORMAT_R32_SFLOAT_PACK32);
+		GLI_ASSERT(!Converted.empty());
+
+		for(int i = 0; i < 6; ++i)
+		{
+			float const Value = Converted.load<glm::vec1>(gli::texture2d::extent_type(i, 0), 0).x;
+			float const Expected = static_cast<float>(Codes[i]) / static_cast<float>(MaxCode);
+
+			// The read back value must stay inside [0, 1] and equal the ratio.
+			Error += (Value >= 0.0f) && (Value <= 1.0f) ? 0 : 1;
+			Error += glm::epsilonEqual(Value, Expected, static_cast<float>(1.0 / static_cast<double>(MaxCode))) ? 0 : 1;
+		}
+
+		return Error;
+	}
+
+	int test()
+	{
+		int Error = 0;
+
+		Error += test<glm::u8, glm::u8vec1>(gli::FORMAT_R8_UNORM_PACK8, 255u);
+		Error += test<glm::u16, glm::u16vec1>(gli::FORMAT_R16_UNORM_PACK16, 65535u);
+
+		return Error;
+	}
+}//namespace convert_norm_unsigned_to_float
+
+namespace convert_norm_signed_to_float
+{
+	// A signed normalised format maps its asymmetric code range onto [-1, 1]:
+	//   normalized = (code - Min) / (Max - Min) * 2 - 1
+	// The minimum code is exactly -1 and the maximum exactly +1; zero lies
+	// between two codes because the range has an odd number of steps.
+	template <typename IntegerType, typename VecType>
+	int test(gli::format Format, int MinCode, int MaxCode)
+	{
+		int Error = 0;
+
+		gli::texture2d Source(Format, gli::texture2d::extent_type(7), 1);
+
+		int const Codes[7] =
+		{
+			MinCode,
+			MinCode + 1,
+			-1,
+			0,
+			1,
+			MaxCode - 1,
+			MaxCode
+		};
+
+		for(int i = 0; i < 7; ++i)
+			Source.store(gli::texture2d::extent_type(i, 0), 0, VecType(static_cast<IntegerType>(Codes[i])));
+
+		gli::texture2d Converted = gli::convert(Source, gli::FORMAT_R32_SFLOAT_PACK32);
+		GLI_ASSERT(!Converted.empty());
+
+		float const Min = static_cast<float>(MinCode);
+		float const Max = static_cast<float>(MaxCode);
+
+		for(int i = 0; i < 7; ++i)
+		{
+			float const Value = Converted.load<glm::vec1>(gli::texture2d::extent_type(i, 0), 0).x;
+			float const Expected = ((static_cast<float>(Codes[i]) - Min) / (Max - Min)) * 2.0f - 1.0f;
+
+			Error += (Value >= -1.0f) && (Value <= 1.0f) ? 0 : 1;
+			Error += glm::epsilonEqual(Value, Expected, static_cast<float>(2.0 / static_cast<double>(Max - Min))) ? 0 : 1;
+		}
+
+		return Error;
+	}
+
+	int test()
+	{
+		int Error = 0;
+
+		Error += test<glm::i8, glm::i8vec1>(gli::FORMAT_R8_SNORM_PACK8, -128, 127);
+		Error += test<glm::i16, glm::i16vec1>(gli::FORMAT_R16_SNORM_PACK16, -32768, 32767);
+
+		return Error;
+	}
+}//namespace convert_norm_signed_to_float
+
+namespace convert_float_to_norm
+{
+	// Clamp a float back to an unsigned code. Unsigned normalised formats keep
+	// the historical compScale behaviour (multiply then truncate), so 0.5 maps
+	// onto Max / 2. The reference is spelled out here so the test cannot simply
+	// mirror whatever value the library happens to produce.
+	unsigned int reference_unsigned(float Value, unsigned int MaxCode)
+	{
+		if(Value != Value)              // NaN saturates to the neutral code
+			return 0u;
+		Value = glm::clamp(Value, 0.0f, 1.0f);
+		double const Scaled = static_cast<double>(Value) * static_cast<double>(MaxCode);
+		return static_cast<unsigned int>(std::trunc(Scaled));
+	}
+
+	int reference_signed(float Value, int MinCode, int MaxCode)
+	{
+		if(Value != Value)              // NaN saturates to the neutral code
+			return 0;
+		Value = glm::clamp(Value, -1.0f, 1.0f);
+		double const Span = static_cast<double>(MaxCode) - static_cast<double>(MinCode);
+		double const Scaled = (static_cast<double>(Value) + 1.0) * 0.5 * Span + static_cast<double>(MinCode);
+		// glm::round rounds half away from zero, so 0.0 lands on the code below
+		// the midpoint (signed normalised ranges cannot represent 0.0 exactly).
+		double const Lo = std::floor(Scaled);
+		double const Fraction = Scaled - Lo;
+		if(Fraction < 0.5)
+			return static_cast<int>(Lo);
+		if(Fraction > 0.5)
+			return static_cast<int>(Lo + 1.0);
+		return static_cast<int>(Scaled >= 0.0 ? Lo + 1.0 : Lo);
+	}
+
+	// float -> unsigned normalised: negatives clamp to 0, out of range
+	// saturates, scaling truncates and NaN maps to 0 (no wraparound).
+	template <typename IntegerType, typename VecType>
+	int test_unsigned(gli::format Format, unsigned int MaxCode)
+	{
+		int Error = 0;
+
+		float const Input[10] =
+		{
+			0.0f, 1.0f, 0.5f, 1.0f / 255.0f, 2.0f / 255.0f,
+			-0.5f, -1.0f, 2.0f,
+			std::numeric_limits<float>::quiet_NaN(),
+			std::numeric_limits<float>::infinity()
+		};
+
+		gli::texture2d Source(gli::FORMAT_R32_SFLOAT_PACK32, gli::texture2d::extent_type(10), 1);
+		for(int i = 0; i < 10; ++i)
+			Source.store(gli::texture2d::extent_type(i, 0), 0, glm::vec1(Input[i]));
+
+		gli::texture2d Converted = gli::convert(Source, Format);
+
+		for(int i = 0; i < 10; ++i)
+		{
+			unsigned int const Value = static_cast<unsigned int>(
+				Converted.load<VecType>(gli::texture2d::extent_type(i, 0), 0).x);
+			unsigned int const Expected = reference_unsigned(Input[i], MaxCode);
+
+			// Never outside the representable range.
+			Error += Value <= MaxCode ? 0 : 1;
+			Error += Value == Expected ? 0 : 1;
+		}
+
+		// Negative infinity saturates to 0 without wrapping around.
+		gli::texture2d NegativeInfinity(gli::FORMAT_R32_SFLOAT_PACK32, gli::texture2d::extent_type(1), 1);
+		NegativeInfinity.store(gli::texture2d::extent_type(0), 0, glm::vec1(-std::numeric_limits<float>::infinity()));
+		gli::texture2d ConvertedNegativeInfinity = gli::convert(NegativeInfinity, Format);
+		unsigned int const NegativeInfinityValue = static_cast<unsigned int>(
+			ConvertedNegativeInfinity.load<VecType>(gli::texture2d::extent_type(0), 0).x);
+		Error += NegativeInfinityValue == 0u ? 0 : 1;
+
+		return Error;
+	}
+
+	// float -> signed normalised: negatives map onto the lower half of the
+	// code range instead of wrapping, and NaN maps to the neutral code.
+	template <typename IntegerType, typename VecType>
+	int test_signed(gli::format Format, int MinCode, int MaxCode)
+	{
+		int Error = 0;
+
+		float const Input[10] =
+		{
+			0.0f, 1.0f, 0.5f, -0.5f, -1.0f,
+			2.0f, -2.0f,
+			std::numeric_limits<float>::quiet_NaN(),
+			std::numeric_limits<float>::infinity(),
+			-std::numeric_limits<float>::infinity()
+		};
+
+		gli::texture2d Source(gli::FORMAT_R32_SFLOAT_PACK32, gli::texture2d::extent_type(10), 1);
+		for(int i = 0; i < 10; ++i)
+			Source.store(gli::texture2d::extent_type(i, 0), 0, glm::vec1(Input[i]));
+
+		gli::texture2d Converted = gli::convert(Source, Format);
+
+		for(int i = 0; i < 10; ++i)
+		{
+			int const Value = static_cast<int>(
+				Converted.load<VecType>(gli::texture2d::extent_type(i, 0), 0).x);
+			int const Expected = reference_signed(Input[i], MinCode, MaxCode);
+
+			Error += (Value >= MinCode) && (Value <= MaxCode) ? 0 : 1;
+			Error += Value == Expected ? 0 : 1;
+		}
+
+		return Error;
+	}
+
+	int test()
+	{
+		int Error = 0;
+
+		Error += test_unsigned<glm::u8, glm::u8vec1>(gli::FORMAT_R8_UNORM_PACK8, 255u);
+		Error += test_unsigned<glm::u16, glm::u16vec1>(gli::FORMAT_R16_UNORM_PACK16, 65535u);
+
+		Error += test_signed<glm::i8, glm::i8vec1>(gli::FORMAT_R8_SNORM_PACK8, -128, 127);
+		Error += test_signed<glm::i16, glm::i16vec1>(gli::FORMAT_R16_SNORM_PACK16, -32768, 32767);
+
+		return Error;
+	}
+}//namespace convert_float_to_norm
+
+namespace convert_norm_roundtrip
+{
+	// Integer -> float -> integer must reproduce every representable code, so
+	// the boundaries (min, min + 1, 0, max - 1, max) and a dense sweep survive
+	// the intermediate float representation unchanged.
+
+	// Accumulates the codes to exercise so the expected values are independent
+	// of the texture (a widening conversion inserts default channels that must
+	// never be read back as if they were recovered samples).
+	std::vector<int> unsigned_sweep(unsigned int MaxCode)
+	{
+		std::vector<int> Codes;
+		unsigned int const SweepCount = MaxCode < 4096u ? MaxCode + 1u : 1024u;
+		unsigned int const Step = MaxCode < 4096u ? 1u : (MaxCode / SweepCount);
+
+		for(unsigned int i = 0; i < SweepCount; ++i)
+			Codes.push_back(static_cast<int>(i * Step));
+
+		// The maximum endpoint is always covered even when stepping.
+		Codes.push_back(static_cast<int>(MaxCode));
+		return Codes;
+	}
+
+	std::vector<int> signed_sweep(int MinCode, int MaxCode)
+	{
+		std::vector<int> Codes;
+		Codes.push_back(MinCode);
+		Codes.push_back(MinCode + 1);
+		Codes.push_back(-1);
+		Codes.push_back(0);
+		Codes.push_back(1);
+		Codes.push_back(MaxCode - 1);
+		Codes.push_back(MaxCode);
+
+		int const Count = (MaxCode - MinCode) + 1;
+		int const Step = Count <= 4096 ? 1 : (Count / 4096);
+		for(int Code = MinCode + 2; Code < MaxCode - 1; Code += Step)
+			Codes.push_back(Code);
+
+		return Codes;
+	}
+
+	template <typename IntegerType, typename VecType>
+	int verify(gli::format Format, std::vector<int> const & Codes)
+	{
+		int Error = 0;
+
+		// Lay the codes out in a square grid to keep every row small.
+		int const Width = 256;
+		gli::texture2d Source(Format, gli::texture2d::extent_type(
+			Width, static_cast<int>((Codes.size() + Width - 1) / Width)), 1);
+
+		for(std::size_t i = 0; i < Codes.size(); ++i)
+			Source.store(gli::texture2d::extent_type(static_cast<int>(i % Width), static_cast<int>(i / Width)), 0,
+				VecType(static_cast<IntegerType>(Codes[i])));
+
+		gli::texture2d Float = gli::convert(Source, gli::FORMAT_R32_SFLOAT_PACK32);
+		gli::texture2d RoundTrip = gli::convert(Float, Format);
+		GLI_ASSERT(!RoundTrip.empty());
+
+		for(std::size_t i = 0; i < Codes.size(); ++i)
+		{
+			int const Recovered = static_cast<int>(RoundTrip.load<VecType>(gli::texture2d::extent_type(
+				static_cast<int>(i % Width), static_cast<int>(i / Width)), 0).x);
+			Error += Recovered == Codes[i] ? 0 : 1;
+		}
+
+		return Error;
+	}
+
+	// Every 16-bit code, not just a sample, must survive the float round trip.
+	std::vector<int> full_unsigned_sweep(unsigned int MaxCode)
+	{
+		std::vector<int> Codes;
+		Codes.reserve(MaxCode + 1u);
+		for(unsigned int i = 0; i <= MaxCode; ++i)
+			Codes.push_back(static_cast<int>(i));
+		return Codes;
+	}
+
+	std::vector<int> full_signed_sweep(int MinCode, int MaxCode)
+	{
+		std::vector<int> Codes;
+		Codes.reserve(static_cast<std::size_t>(MaxCode - MinCode) + 1u);
+		for(int Code = MinCode; Code <= MaxCode; ++Code)
+			Codes.push_back(Code);
+		return Codes;
+	}
+
+	int test()
+	{
+		int Error = 0;
+
+		Error += verify<glm::u8, glm::u8vec1>(gli::FORMAT_R8_UNORM_PACK8, unsigned_sweep(255u));
+		Error += verify<glm::u16, glm::u16vec1>(gli::FORMAT_R16_UNORM_PACK16, full_unsigned_sweep(65535u));
+
+		Error += verify<glm::i8, glm::i8vec1>(gli::FORMAT_R8_SNORM_PACK8, signed_sweep(-128, 127));
+		Error += verify<glm::i16, glm::i16vec1>(gli::FORMAT_R16_SNORM_PACK16, full_signed_sweep(-32768, 32767));
+
+		return Error;
+	}
+}//namespace convert_norm_roundtrip
+
+namespace convert_norm_channel_default
+{
+	// Changing the channel count must fill the extra channels with the
+	// normalised defaults (0 for RGB, 1 for A) and, when narrowing, keep only
+	// the leading channels. Both the integer storage and the float view of the
+	// defaults are checked.
+	int test()
+	{
+		int Error = 0;
+
+		// Unsigned 8-bit: R8 = 192 widens to RG8 / RGB8 / RGBA8.
+		{
+			gli::texture2d Source(gli::FORMAT_R8_UNORM_PACK8, gli::texture2d::extent_type(1), 1);
+			Source.store(gli::texture2d::extent_type(0), 0, glm::u8vec1(192));
+
+			gli::texture2d RG8 = gli::convert(Source, gli::FORMAT_RG8_UNORM_PACK8);
+			glm::u8vec2 const T2 = RG8.load<glm::u8vec2>(gli::texture2d::extent_type(0), 0);
+			Error += T2.x == 192 ? 0 : 1;
+			Error += T2.y == 0 ? 0 : 1;
+
+			gli::texture2d RGB8 = gli::convert(Source, gli::FORMAT_RGB8_UNORM_PACK8);
+			glm::u8vec3 const T3 = RGB8.load<glm::u8vec3>(gli::texture2d::extent_type(0), 0);
+			Error += T3.x == 192 ? 0 : 1;
+			Error += T3.y == 0 ? 0 : 1;
+			Error += T3.z == 0 ? 0 : 1;
+
+			gli::texture2d RGBA8 = gli::convert(Source, gli::FORMAT_RGBA8_UNORM_PACK8);
+			glm::u8vec4 const T4 = RGBA8.load<glm::u8vec4>(gli::texture2d::extent_type(0), 0);
+			Error += T4.x == 192 ? 0 : 1;
+			Error += T4.y == 0 ? 0 : 1;
+			Error += T4.z == 0 ? 0 : 1;
+			Error += T4.w == 255 ? 0 : 1;
+
+			// Same defaults observed through the float view: G, B are 0 and A is 1.
+			gli::texture2d RGBA32F = gli::convert(Source, gli::FORMAT_RGBA32_SFLOAT_PACK32);
+			glm::vec4 const F4 = RGBA32F.load<glm::vec4>(gli::texture2d::extent_type(0), 0);
+			Error += glm::epsilonEqual(F4.x, 192.0f / 255.0f, 1.0f / 255.0f) ? 0 : 1;
+			Error += F4.y == 0.0f ? 0 : 1;
+			Error += F4.z == 0.0f ? 0 : 1;
+			Error += F4.w == 1.0f ? 0 : 1;
+		}
+
+		// Unsigned 16-bit defaults: alpha widens to 65535, not 255.
+		{
+			gli::texture2d Source(gli::FORMAT_R16_UNORM_PACK16, gli::texture2d::extent_type(1), 1);
+			Source.store(gli::texture2d::extent_type(0), 0, glm::u16vec1(0x7777));
+
+			gli::texture2d RGBA16 = gli::convert(Source, gli::FORMAT_RGBA16_UNORM_PACK16);
+			glm::u16vec4 const T4 = RGBA16.load<glm::u16vec4>(gli::texture2d::extent_type(0), 0);
+			Error += T4.x == 0x7777 ? 0 : 1;
+			Error += T4.y == 0 ? 0 : 1;
+			Error += T4.z == 0 ? 0 : 1;
+			Error += T4.w == 65535 ? 0 : 1;
+		}
+
+		// Signed defaults: the float default 0 is a normalised value. Invert
+		// compNormalize and the neutral float 0 lands on the lower half of the
+		// signed range (-1 for 8-bit), while the alpha default 1 maps to Max.
+		{
+			gli::texture2d Source(gli::FORMAT_R8_SNORM_PACK8, gli::texture2d::extent_type(1), 1);
+			Source.store(gli::texture2d::extent_type(0), 0, glm::i8vec1(-128));
+
+			gli::texture2d RGBA8 = gli::convert(Source, gli::FORMAT_RGBA8_SNORM_PACK8);
+			glm::i8vec4 const T4 = RGBA8.load<glm::i8vec4>(gli::texture2d::extent_type(0), 0);
+			Error += T4.x == -128 ? 0 : 1;
+			Error += T4.y == -1 ? 0 : 1;
+			Error += T4.z == -1 ? 0 : 1;
+			Error += T4.w == 127 ? 0 : 1;
+
+			// The same defaults visible through the float view are exactly 0 and 1.
+			gli::texture2d RGBA32F = gli::convert(Source, gli::FORMAT_RGBA32_SFLOAT_PACK32);
+			glm::vec4 const F4 = RGBA32F.load<glm::vec4>(gli::texture2d::extent_type(0), 0);
+			Error += F4.y == 0.0f ? 0 : 1;
+			Error += F4.z == 0.0f ? 0 : 1;
+			Error += F4.w == 1.0f ? 0 : 1;
+		}
+
+		// Narrowing keeps only the leading channels.
+		{
+			gli::texture2d Source(gli::FORMAT_RGBA8_UNORM_PACK8, gli::texture2d::extent_type(1), 1);
+			Source.store(gli::texture2d::extent_type(0), 0, glm::u8vec4(64, 128, 192, 255));
+
+			gli::texture2d R8 = gli::convert(Source, gli::FORMAT_R8_UNORM_PACK8);
+			glm::u8vec1 const T1 = R8.load<glm::u8vec1>(gli::texture2d::extent_type(0), 0);
+			Error += T1.x == 64 ? 0 : 1;
+		}
+
+		return Error;
+	}
+}//namespace convert_norm_channel_default
+
+namespace convert_norm_quantisation_error
+{
+	// A dense gradient converted to a normalised integer format and back to
+	// float must stay within one quantisation step of the original sample. The
+	// step is 1 / Max for unsigned formats and 2 / (Max - Min) for signed ones.
+	template <typename VecType>
+	int test(gli::format Format, float Lower, float MaxStep)
+	{
+		int Error = 0;
+
+		int const Count = 1024;
+		gli::texture2d Source(gli::FORMAT_R32_SFLOAT_PACK32, gli::texture2d::extent_type(Count), 1);
+
+		for(int i = 0; i < Count; ++i)
+		{
+			float const t = static_cast<float>(i) / static_cast<float>(Count - 1);
+			float const Value = Lower + (1.0f - Lower) * t;
+			Source.store(gli::texture2d::extent_type(i, 0), 0, glm::vec1(Value));
+		}
+
+		gli::texture2d Integer = gli::convert(Source, Format);
+		gli::texture2d Float = gli::convert(Integer, gli::FORMAT_R32_SFLOAT_PACK32);
+
+		for(int i = 0; i < Count; ++i)
+		{
+			float const Input = Source.load<glm::vec1>(gli::texture2d::extent_type(i, 0), 0).x;
+			float const Output = Float.load<glm::vec1>(gli::texture2d::extent_type(i, 0), 0).x;
+
+			// The reconstructed value must remain in the normalised range ...
+			Error += (Output >= Lower) && (Output <= 1.0f) ? 0 : 1;
+			// ... and be no further than one quantisation step from the sample.
+			Error += std::fabs(Output - Input) <= MaxStep ? 0 : 1;
+		}
+
+		return Error;
+	}
+
+	int test()
+	{
+		int Error = 0;
+
+		Error += test<glm::u8vec1>(gli::FORMAT_R8_UNORM_PACK8, 0.0f, 1.0f / 255.0f);
+		Error += test<glm::u16vec1>(gli::FORMAT_R16_UNORM_PACK16, 0.0f, 1.0f / 65535.0f);
+
+		Error += test<glm::i8vec1>(gli::FORMAT_R8_SNORM_PACK8, -1.0f, 2.0f / 255.0f);
+		Error += test<glm::i16vec1>(gli::FORMAT_R16_SNORM_PACK16, -1.0f, 2.0f / 65535.0f);
+
+		return Error;
+	}
+}//namespace convert_norm_quantisation_error
+
 namespace load_file
 {
 	int test()
@@ -778,6 +1268,12 @@ int main()
 	int Error = 0;
 
 	Error += load_file::test();
+	Error += convert_norm_unsigned_to_float::test();
+	Error += convert_norm_signed_to_float::test();
+	Error += convert_float_to_norm::test();
+	Error += convert_norm_roundtrip::test();
+	Error += convert_norm_channel_default::test();
+	Error += convert_norm_quantisation_error::test();
 	Error += r8unorm::test();
 	Error += rg8unorm::test();
 	Error += rgb8unorm::test();
