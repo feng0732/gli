@@ -225,12 +225,45 @@ namespace gli
 				size_type BaseFace, size_type MaxFace,
 				size_type BaseLevel, size_type MaxLevel
 			)
-				: Faces(MaxFace - BaseFace + 1)
-				, Levels(MaxLevel - BaseLevel + 1)
+				: Faces(0)
+				, Levels(0)
+				, GlobalMemorySize(0)
 			{
-				GLI_ASSERT(static_cast<size_t>(gli::levels(Storage.extent(0))) < this->ImageMemorySize.size());
+				// Validate the selected view ranges and every count product
+				// before allocating the base-address table or touching storage.
+				size_type FaceCount = 0;
+				size_type LevelCount = 0;
+				if(Layers == 0
+					|| !detail::range_count(BaseFace, MaxFace, FaceCount)
+					|| !detail::range_count(BaseLevel, MaxLevel, LevelCount))
+				{
+					throw size_error("gli::texture: empty or invalid layer/face/level range");
+				}
 
-				this->BaseAddresses.resize(Layers * this->Faces * this->Levels);
+				size_type LayerEnd = 0;
+				size_type FaceEnd = 0;
+				size_type LevelEnd = 0;
+				if(!detail::checked_add(BaseLayer, Layers, LayerEnd)
+					|| !detail::checked_add(MaxFace, 1, FaceEnd)
+					|| !detail::checked_add(MaxLevel, 1, LevelEnd)
+					|| LayerEnd > Storage.layers()
+					|| FaceEnd > Storage.faces()
+					|| LevelEnd > Storage.levels())
+				{
+					throw size_error("gli::texture: view range exceeds the source storage bounds");
+				}
+
+				this->Faces = FaceCount;
+				this->Levels = LevelCount;
+
+				size_type AddressCount = 0;
+				if(!detail::checked_mul(Layers, this->Faces, AddressCount)
+					|| !detail::checked_mul(AddressCount, this->Levels, AddressCount))
+				{
+					throw size_error("gli::texture: cache address count overflow");
+				}
+
+				this->BaseAddresses.resize(AddressCount);
 
 				for(size_type Layer = 0; Layer < Layers; ++Layer)
 				for(size_type Face = 0; Face < this->Faces; ++Face)
@@ -241,16 +274,54 @@ namespace gli
 						BaseLayer + Layer, BaseFace + Face, BaseLevel + Level);
 				}
 
+				this->ImageExtent.resize(this->Levels);
+				this->ImageMemorySize.resize(this->Levels);
+
+				ivec3 const StorageBlockExtent = Storage.block_extent();
+				ivec3 const ViewBlockExtent = detail::checked_block_extent(Format);
+
 				for(size_type Level = 0; Level < this->Levels; ++Level)
 				{
 					extent_type const& SrcExtent = Storage.extent(BaseLevel + Level);
-					extent_type const& DstExtent = SrcExtent * block_extent(Format) / Storage.block_extent();
 
-					this->ImageExtent[Level] = glm::max(DstExtent, extent_type(1));
+					// Convert the storage format texel extent to the view format
+					// texel extent. The intermediate product is evaluated in
+					// checked unsigned arithmetic; the result always fits a signed
+					// extent for a successfully validated storage.
+					extent_type DstExtent(1);
+					int const SrcComponents[3] = {SrcExtent.x, SrcExtent.y, SrcExtent.z};
+					int const SrcBlockComponents[3] = {StorageBlockExtent.x, StorageBlockExtent.y, StorageBlockExtent.z};
+					int const ViewBlockComponents[3] = {ViewBlockExtent.x, ViewBlockExtent.y, ViewBlockExtent.z};
+
+					for(int Component = 0; Component < 3; ++Component)
+					{
+						size_type const Src = static_cast<size_type>(SrcComponents[Component]);
+						size_type const SrcBlock = static_cast<size_type>(SrcBlockComponents[Component]);
+						size_type const ViewBlock = static_cast<size_type>(ViewBlockComponents[Component]);
+
+						size_type Product = 0;
+						if(SrcBlock == 0 || ViewBlock == 0
+							|| !detail::checked_mul(Src, ViewBlock, Product))
+						{
+							throw size_error("gli::texture: extent conversion overflow");
+						}
+
+						size_type Converted = Product / SrcBlock;
+						if(Converted < 1)
+							Converted = 1;
+						if(Converted > static_cast<size_type>(std::numeric_limits<int>::max()))
+							throw size_error("gli::texture: converted extent exceeds signed range");
+
+						DstExtent[Component] = static_cast<int>(Converted);
+					}
+
+					this->ImageExtent[Level] = DstExtent;
 					this->ImageMemorySize[Level] = Storage.level_size(BaseLevel + Level);
 				}
-				
-				this->GlobalMemorySize = Storage.layer_size(BaseFace, MaxFace, BaseLevel, MaxLevel) * Layers;
+
+				size_type ViewLayerBytes = Storage.layer_size(BaseFace, MaxFace, BaseLevel, MaxLevel);
+				if(!detail::checked_mul(ViewLayerBytes, Layers, this->GlobalMemorySize))
+					throw size_error("gli::texture: view memory size overflow");
 			}
 
 			// Base addresses of each images of a texture.
@@ -286,8 +357,8 @@ namespace gli
 			size_type Faces;
 			size_type Levels;
 			std::vector<data_type*> BaseAddresses;
-			std::array<extent_type, 16> ImageExtent;
-			std::array<size_type, 16> ImageMemorySize;
+			std::vector<extent_type> ImageExtent;
+			std::vector<size_type> ImageMemorySize;
 			size_type GlobalMemorySize;
 		} Cache;
 	};

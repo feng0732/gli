@@ -11,6 +11,7 @@
 
 #include "../type.hpp"
 #include "../format.hpp"
+#include "size_check.hpp"
 
 // GLM
 #include <glm/gtc/round.hpp>
